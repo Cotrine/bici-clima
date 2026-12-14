@@ -1,0 +1,10 @@
+# datos generales 
+*.parquet
+*.csv
+
+
+# entornos de python
+.venv/
+__pycache__/
+
+
