@@ -1,8 +1,8 @@
 # datos generales 
 *.parquet
 *.csv
-
-
+PROFESOR.md
+progreso.md
 # entornos de python
 .venv/
 __pycache__/
