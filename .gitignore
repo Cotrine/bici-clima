@@ -8,3 +8,5 @@ progreso.md
 __pycache__/
 
 
+.terraform/
+*.tfstate*
