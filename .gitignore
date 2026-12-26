@@ -1,12 +1,25 @@
-# datos generales 
-*.parquet
-*.csv
+# Notas locales (no se suben)
 PROFESOR.md
 progreso.md
-# entornos de python
+
+# Datos
+*.parquet
+*.csv
+*.zip
+
+# Python
 .venv/
 __pycache__/
+.ipynb_checkpoints/
 
-
+# Terraform
 .terraform/
 *.tfstate*
+
+# Secretos
+.env
+*.json
+!**/package.json
+
+# Pruebas de las primeras lecciones
+test/
