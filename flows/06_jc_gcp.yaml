@@ -1,0 +1,112 @@
+id: 06_jc_gcp
+namespace: bici_clima
+
+inputs:
+  - id: year
+    type: SELECT
+    values: ["2026"]
+    defaults: "2026"
+  - id: month
+    type: SELECT
+    values: ["02"]
+    defaults: "02"
+
+variables:
+  archivo: "jc_{{inputs.year}}_{{inputs.month}}.csv"
+  gcs_uri: "gs://{{kv('GCP_BUCKET_NAME')}}/{{vars.archivo}}"
+  tabla_ext: "{{kv('GCP_PROJECT_ID')}}.{{kv('GCP_DATASET')}}.viajes_jc_ext"
+  tabla_fin: "{{kv('GCP_PROJECT_ID')}}.{{kv('GCP_DATASET')}}.viajes_jc"
+
+tasks:
+  - id: extract
+    type: io.kestra.plugin.scripts.python.Script
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+    containerImage: python:3.13-slim
+    outputFiles:
+      - "viajes_jc.csv"
+    script: |
+      import urllib.request, zipfile
+      url = (
+          "https://s3.amazonaws.com/tripdata/"
+          "JC-{{inputs.year}}{{inputs.month}}"
+          "-citibike-tripdata.csv.zip"
+      )
+      urllib.request.urlretrieve(url, "jc.zip")
+      with zipfile.ZipFile("jc.zip") as z:
+          csv = [
+              n for n in z.namelist()
+              if n.endswith(".csv")
+              and not n.startswith("__MACOSX")
+          ][0]
+          open("viajes_jc.csv", "wb").write(z.read(csv))
+
+  - id: upload_to_gcs
+    type: io.kestra.plugin.gcp.gcs.Upload
+    from: "{{ outputs.extract.outputFiles['viajes_jc.csv'] }}"
+    to: "{{ render(vars.gcs_uri) }}"
+
+  - id: crear_tabla_final
+    type: io.kestra.plugin.gcp.bigquery.Query
+    sql: |
+      CREATE TABLE IF NOT EXISTS `{{ render(vars.tabla_fin) }}` (
+          ride_id STRING,
+          rideable_type STRING,
+          started_at TIMESTAMP,
+          ended_at TIMESTAMP,
+          start_station_name STRING,
+          start_station_id STRING,
+          end_station_name STRING,
+          end_station_id STRING,
+          start_lat FLOAT64,
+          start_lng FLOAT64,
+          end_lat FLOAT64,
+          end_lng FLOAT64,
+          member_casual STRING
+      )
+      PARTITION BY DATE(started_at);
+
+  - id: crear_tabla_externa
+    type: io.kestra.plugin.gcp.bigquery.Query
+    sql: |
+      CREATE OR REPLACE EXTERNAL TABLE `{{ render(vars.tabla_ext) }}` (
+          ride_id STRING,
+          rideable_type STRING,
+          started_at TIMESTAMP,
+          ended_at TIMESTAMP,
+          start_station_name STRING,
+          start_station_id STRING,
+          end_station_name STRING,
+          end_station_id STRING,
+          start_lat FLOAT64,
+          start_lng FLOAT64,
+          end_lat FLOAT64,
+          end_lng FLOAT64,
+          member_casual STRING
+      )
+      OPTIONS (
+          format = 'CSV',
+          uris = ['{{ render(vars.gcs_uri) }}'],
+          skip_leading_rows = 1,
+          ignore_unknown_values = TRUE
+      );
+
+  - id: merge_bigquery
+    type: io.kestra.plugin.gcp.bigquery.Query
+    sql: |
+      MERGE INTO `{{ render(vars.tabla_fin) }}` AS T
+      USING `{{ render(vars.tabla_ext) }}` AS S
+      ON T.ride_id = S.ride_id
+      WHEN NOT MATCHED THEN
+        INSERT ROW;
+
+  - id: purge_files
+    type: io.kestra.plugin.core.storage.PurgeCurrentExecutionFiles
+
+pluginDefaults:
+  - type: io.kestra.plugin.gcp
+    values:
+      serviceAccount: "{{ kv('GCP_CREDS') }}"
+      projectId: "{{ kv('GCP_PROJECT_ID') }}"
+      location: "{{ kv('GCP_LOCATION') }}"
+      bucket: "{{ kv('GCP_BUCKET_NAME') }}"

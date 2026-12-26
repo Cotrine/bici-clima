@@ -1,0 +1,40 @@
+id: 01_hola_bici
+namespace: bici_clima
+
+inputs:
+  - id: ciudad
+    type: STRING
+    defaults: Nueva York
+
+variables:
+  saludo: "Analizando bicis en {{ inputs.ciudad }}"
+
+tasks:
+  - id: inicio
+    type: io.kestra.plugin.core.log.Log
+    message: "{{ render(vars.saludo) }}"
+
+  - id: crear_dato
+    type: io.kestra.plugin.core.debug.Return
+    format: "Mes objetivo: 2026-02"
+
+  - id: pausa
+    type: io.kestra.plugin.core.flow.Sleep
+    duration: PT3S
+
+  - id: mostrar_output
+    type: io.kestra.plugin.core.log.Log
+    message: "Recibido del paso anterior: {{ outputs.crear_dato.value }}"
+
+pluginDefaults:
+  - type: io.kestra.plugin.core.log.Log
+    values:
+      level: ERROR
+
+triggers:
+  - id: horario
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 10 * * *"
+    inputs:
+      ciudad: Jersey City
+    disabled: true

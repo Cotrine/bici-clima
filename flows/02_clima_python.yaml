@@ -1,0 +1,35 @@
+id: 02_clima_python
+namespace: bici_clima
+
+tasks:
+  - id: consultar_clima
+    type: io.kestra.plugin.scripts.python.Script
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+    containerImage: python:3.13-slim
+    dependencies:
+      - requests
+      - kestra
+    script: |
+      from kestra import Kestra
+      import requests
+
+      url = (
+          "https://archive-api.open-meteo.com/v1/archive"
+          "?latitude=40.7128&longitude=-74.0060"
+          "&start_date=2026-02-01&end_date=2026-02-28"
+          "&hourly=temperature_2m,precipitation"
+          "&timezone=America/New_York"
+      )
+      data = requests.get(url).json()["hourly"]
+      temps = data["temperature_2m"]
+      lluvia = [p for p in data["precipitation"] if p > 0]
+      Kestra.outputs({
+          "temp_min": min(temps),
+          "temp_max": max(temps),
+          "horas_lluvia": len(lluvia),
+      })
+
+  - id: log_resumen
+    type: io.kestra.plugin.core.log.Log
+    message: "NY min={{ outputs.consultar_clima.vars.temp_min }}C"

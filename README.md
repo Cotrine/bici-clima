@@ -1,0 +1,118 @@
+# 🚲 Bici-Clima: ¿El clima cambia cómo se usan las bicis en Nueva York?
+
+Pipeline de datos **end-to-end** que cruza los viajes de **Citi Bike** (el sistema de bicicletas públicas de NYC) con el **clima por hora** de Open-Meteo. Cubre la ingesta local en Docker, la orquestación con Kestra y el Data Lake / Data Warehouse en Google Cloud, con la infraestructura definida en Terraform.
+
+Proyecto propio construido mientras seguía el [Data Engineering Zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) de DataTalksClub, con datos distintos a los del curso.
+
+## Resultado
+
+Febrero 2026, **1,219,444 viajes** cruzados con **672 horas** de clima:
+
+| Clima en la hora | Horas | Viajes | Viajes por hora | % usuarios casuales |
+|---|---:|---:|---:|---:|
+| Seco (≥ 0 °C) | 188 | 558,395 | **2,970** | 10.5% |
+| Seco bajo cero (< 0 °C) | 391 | 591,365 | **1,512** (−49%) | 7.5% |
+| Lluvia o nieve | 61 | 69,513 | **1,140** (−62%) | 7.7% |
+
+**Respuesta: sí.** Con lluvia o nieve, el uso por hora cae a menos de la mitad, y los usuarios ocasionales (`casual`) dejan de usar las bicis más que los miembros. Comparar por **viajes por hora**, y no por el total bruto, fue clave: hubo muchas más horas bajo cero que horas secas.
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    S3[(Citi Bike<br/>S3 · CSV en ZIP)] --> ING
+    API[(Open-Meteo API<br/>JSON por hora)] --> ING
+    subgraph Local["Docker Compose (local)"]
+        ING[ingest_data.py<br/>pandas + click] --> PG[(PostgreSQL)]
+        PGA[pgAdmin] --- PG
+        K[Kestra<br/>orquestador]
+    end
+    K -->|staging + MERGE| PG
+    K -->|upload| GCS[(Cloud Storage<br/>Data Lake)]
+    GCS -->|tabla externa| BQ[(BigQuery<br/>Data Warehouse)]
+    TF[Terraform] -.crea.-> GCS
+    TF -.crea.-> BQ
+```
+
+## Stack
+
+| Capa | Herramientas |
+|---|---|
+| Lenguajes | Python 3.13 (pandas, SQLAlchemy, click, tqdm), SQL |
+| Entorno | uv (dependencias con lockfile), Docker, Docker Compose |
+| Base de datos local | PostgreSQL 18, pgAdmin |
+| Orquestación | Kestra 1.1 |
+| Nube | GCP: Cloud Storage, BigQuery |
+| Infraestructura como código | Terraform |
+
+## Qué hace cada parte
+
+**1. Ingesta por lotes (`pipeline/ingest_data.py`)**
+- CLI con `click`: el mes se valida con `IntRange(1, 12)` y la conexión se puede configurar.
+- Descarga el ZIP mensual a un directorio temporal y lee **todos los CSV** que trae (algunos meses vienen en varias partes). Descarta los archivos `__MACOSX`.
+- Carga **por chunks** de 100,000 filas para no llenar la memoria, con **tipos fijados** (`dtype` + `parse_dates`). Así cada chunk llega con los mismos tipos a Postgres.
+- Se empaqueta en una imagen Docker (`pipeline/Dockerfile`) con `uv sync --locked --no-dev`.
+
+**2. Clima (Open-Meteo)**
+- API de archivo histórico con `timezone=America/New_York`, para que las horas coincidan con los timestamps locales de Citi Bike.
+- Cruce en SQL por hora: `DATE_TRUNC('hour', started_at) = fecha_hora` ([`sql/cruce_clima_viajes.sql`](sql/cruce_clima_viajes.sql)).
+
+**3. Orquestación (Kestra, `flows/`)**
+- **ETL idempotente:** staging + `MERGE ... WHEN NOT MATCHED`. Re-ejecutar no duplica filas (probado dos veces: 25,809 filas).
+- **Programación y backfill** mensual, con `concurrency: limit: 1` para que dos meses no pisen la misma tabla de staging.
+- **ELT a GCP:** CSV → Cloud Storage → tabla externa en BigQuery → `MERGE` a una tabla **particionada por día** (`DATE(started_at)`).
+- Las credenciales de GCP y las API keys están en el **KV Store** de Kestra, nunca en el repositorio.
+
+**4. Infraestructura (`terraform/`)**
+- Bucket de Cloud Storage (Data Lake) y dataset de BigQuery (Data Warehouse), creados con una cuenta de servicio de permisos mínimos.
+
+**5. Optimización en BigQuery**
+Gracias a la partición por día, una consulta filtrada por fecha lee **17 KB en vez de 403 KB (~96% menos datos procesados)**. En BigQuery, menos datos leídos significa menor costo.
+
+## Cómo ejecutarlo
+
+Requisitos: Docker, [uv](https://docs.astral.sh/uv/) y, para la parte de nube, una cuenta de GCP con Terraform.
+
+```bash
+# 1. Levantar Postgres, pgAdmin y Kestra
+cd pipeline
+docker volume create bici_postgres_data
+docker volume create bici_pgadmin_data
+docker compose up -d
+#   pgAdmin → http://localhost:8085   ·   Kestra → http://localhost:8080
+
+# 2. Cargar un mes de viajes (local)
+uv sync
+uv run python ingest_data.py --year 2026 --month 2
+
+# 3. Infraestructura en GCP
+cd ../terraform
+terraform init && terraform plan && terraform apply
+```
+
+> ⚠️ Las contraseñas de `docker-compose.yaml` (`root`, etc.) son **solo para desarrollo local**. La llave de servicio de GCP se guarda fuera del repositorio, y `GEMINI_API_KEY` se lee de una variable de entorno.
+
+## Estructura
+
+```
+bici-clima/
+├── pipeline/
+│   ├── ingest_data.py        # ingesta CLI (click + pandas + SQLAlchemy)
+│   ├── Dockerfile            # imagen de la ingesta con uv
+│   ├── docker-compose.yaml   # Postgres + pgAdmin + Kestra
+│   ├── explorar_bicis.ipynb  # exploración de datos y API de clima
+│   └── pyproject.toml / uv.lock
+├── flows/                    # flujos de Kestra (YAML)
+├── sql/
+│   └── cruce_clima_viajes.sql  # el análisis que responde la pregunta
+└── terraform/                # GCS + BigQuery
+```
+
+## Próximos pasos
+- Subir el clima a BigQuery y hacer el cruce completo en el warehouse.
+- Clustering y comparación de costos en BigQuery.
+- Transformaciones con dbt y un dashboard.
+
+## Datos
+- Viajes: [Citi Bike System Data](https://citibikenyc.com/system-data)
+- Clima: [Open-Meteo Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)

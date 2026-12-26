@@ -1,0 +1,87 @@
+id: 03_jc_postgres
+namespace: bici_clima
+
+inputs:
+  - id: year
+    type: SELECT
+    values: ["2025", "2026"]
+    defaults: "2026"
+  - id: month
+    type: SELECT
+    values: ["01", "02", "03"]
+    defaults: "02"
+
+tasks:
+  - id: extract
+    type: io.kestra.plugin.scripts.python.Script
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+    containerImage: python:3.13-slim
+    outputFiles:
+      - "viajes_jc.csv"
+    script: |
+      import urllib.request, zipfile
+      url = (
+          "https://s3.amazonaws.com/tripdata/"
+          "JC-{{inputs.year}}{{inputs.month}}"
+          "-citibike-tripdata.csv.zip"
+      )
+      urllib.request.urlretrieve(url, "jc.zip")
+      with zipfile.ZipFile("jc.zip") as z:
+          csv = [
+              n for n in z.namelist()
+              if n.endswith(".csv")
+              and not n.startswith("__MACOSX")
+          ][0]
+          open("viajes_jc.csv", "wb").write(z.read(csv))
+
+  - id: crear_y_limpiar
+    type: io.kestra.plugin.jdbc.postgresql.Queries
+    sql: |
+      CREATE TABLE IF NOT EXISTS viajes_jc (
+          ride_id text,
+          rideable_type text,
+          started_at timestamp,
+          ended_at timestamp,
+          start_station_name text,
+          start_station_id text,
+          end_station_name text,
+          end_station_id text,
+          start_lat double precision,
+          start_lng double precision,
+          end_lat double precision,
+          end_lng double precision,
+          member_casual text
+      );
+      CREATE TABLE IF NOT EXISTS viajes_jc_staging
+          (LIKE viajes_jc);
+      TRUNCATE TABLE viajes_jc_staging;
+
+  - id: cargar_staging
+    type: io.kestra.plugin.jdbc.postgresql.CopyIn
+    format: CSV
+    from: "{{ outputs.extract.outputFiles['viajes_jc.csv'] }}"
+    table: "viajes_jc_staging"
+    header: true
+
+  - id: merge_final
+    type: io.kestra.plugin.jdbc.postgresql.Queries
+    sql: |
+      MERGE INTO viajes_jc AS T
+      USING viajes_jc_staging AS S
+      ON T.ride_id = S.ride_id
+      WHEN NOT MATCHED THEN
+        INSERT VALUES (
+          S.ride_id, S.rideable_type, S.started_at, S.ended_at,
+          S.start_station_name, S.start_station_id,
+          S.end_station_name, S.end_station_id,
+          S.start_lat, S.start_lng, S.end_lat, S.end_lng,
+          S.member_casual
+        );
+
+pluginDefaults:
+  - type: io.kestra.plugin.jdbc.postgresql
+    values:
+      url: jdbc:postgresql://pgdatabase:5432/bici
+      username: root
+      password: root
