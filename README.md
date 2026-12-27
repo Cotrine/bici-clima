@@ -1,10 +1,17 @@
 # Bici-Clima: ¿El clima cambia cómo se usan las bicis en Nueva York?
 
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white) ![SQL](https://img.shields.io/badge/SQL-4479A1?style=flat-square&logo=postgresql&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white) ![Kestra](https://img.shields.io/badge/Kestra-6047EC?style=flat-square&logo=kestra&logoColor=white) ![Terraform](https://img.shields.io/badge/Terraform-844FBA?style=flat-square&logo=terraform&logoColor=white) ![Google Cloud](https://img.shields.io/badge/Google_Cloud-4285F4?style=flat-square&logo=googlecloud&logoColor=white) ![BigQuery](https://img.shields.io/badge/BigQuery-669DF6?style=flat-square&logo=googlebigquery&logoColor=white) ![dbt](https://img.shields.io/badge/dbt-FF694B?style=flat-square&logo=dbt&logoColor=white)
+
 Pipeline de datos **end-to-end** que cruza los viajes de **Citi Bike** (el sistema de bicicletas públicas de NYC) con el **clima por hora** de Open-Meteo. Cubre la ingesta local en Docker, la orquestación con Kestra, el Data Lake / Data Warehouse en Google Cloud con la infraestructura definida en Terraform, y las transformaciones con dbt.
 
 Proyecto propio construido mientras seguía el [Data Engineering Zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) de DataTalksClub, con datos distintos a los del curso.
 
 ## Resultado
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/resultado_clima_dark.svg">
+  <img alt="Viajes por hora según el clima, con el clima seco como 100. Nueva York: bajo cero 51, lluvia o nieve 38. Jersey City: bajo cero 52, lluvia o nieve 33." src="docs/img/resultado_clima_light.svg">
+</picture>
 
 Febrero 2026, **1,219,444 viajes** cruzados con **672 horas** de clima:
 
@@ -132,6 +139,7 @@ bici-clima/
 │   ├── cruce_clima_viajes_bigquery.sql    # el mismo análisis en BigQuery (Jersey City)
 │   └── bigquery_particion_clustering.sql  # partición, clustering y costos
 ├── bici_dbt/                 # proyecto dbt: sources, staging y marts
+├── docs/img/                 # gráfico del resultado (versión clara y oscura)
 ├── ml/
 │   ├── duracion_model.sql    # BigQuery ML: features, entrenamiento, evaluación, export
 │   └── servir_modelo.sh      # TensorFlow Serving en Docker + ejemplo con curl
