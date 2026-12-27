@@ -16,6 +16,16 @@ Febrero 2026, **1,219,444 viajes** cruzados con **672 horas** de clima:
 
 **Respuesta: sí.** Con lluvia o nieve, el uso por hora cae a menos de la mitad, y los usuarios ocasionales (`casual`) dejan de usar las bicis más que los miembros. Comparar por **viajes por hora**, y no por el total bruto, fue clave: hubo muchas más horas bajo cero que horas secas.
 
+**Validado en una segunda ciudad y en otro motor:** el mismo análisis en **BigQuery**, con los viajes de **Jersey City** (25,809) y el clima cargado por Kestra, da el mismo patrón:
+
+| Caída de viajes por hora vs seco | NYC (PostgreSQL) | Jersey City (BigQuery) |
+|---|---:|---:|
+| Seco bajo cero | −49% | −47% |
+| Lluvia o nieve | −62% | −56% |
+| % casual: seco → lluvia o nieve | 10.5% → 7.7% | 15.1% → 12.1% |
+
+Consultas: [`sql/cruce_clima_viajes.sql`](sql/cruce_clima_viajes.sql) (Postgres) · [`sql/cruce_clima_viajes_bigquery.sql`](sql/cruce_clima_viajes_bigquery.sql) (BigQuery).
+
 ## Arquitectura
 
 ```mermaid
@@ -62,6 +72,7 @@ flowchart LR
 - **ETL idempotente:** staging + `MERGE ... WHEN NOT MATCHED`. Re-ejecutar no duplica filas (probado dos veces: 25,809 filas).
 - **Programación y backfill** mensual, con `concurrency: limit: 1` para que dos meses no pisen la misma tabla de staging.
 - **ELT a GCP:** CSV → Cloud Storage → tabla externa en BigQuery → `MERGE` a una tabla **particionada por día** (`DATE(started_at)`).
+- **Clima a BigQuery (`09_clima_gcp`):** Open-Meteo (JSON) → CSV → Cloud Storage → tabla externa → `MERGE ON fecha_hora` a la tabla `clima` (672 horas, `DATETIME` en hora local de NY, sin partición porque pesa muy poco).
 - Las credenciales de GCP y las API keys están en el **KV Store** de Kestra, nunca en el repositorio.
 
 **4. Infraestructura (`terraform/`)**
@@ -120,7 +131,6 @@ bici-clima/
 ```
 
 ## Próximos pasos
-- Subir el clima a BigQuery y hacer el cruce completo en el warehouse.
 - Agregar el clima como feature del modelo de duración.
 - Transformaciones con dbt y un dashboard.
 

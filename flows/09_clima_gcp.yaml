@@ -1,0 +1,84 @@
+id: 09_clima_gcp
+namespace: bici_clima
+
+variables:
+  archivo: "clima_jc_2026_02.csv"
+  gcs_uri: "gs://{{kv('GCP_BUCKET_NAME')}}/{{vars.archivo}}"
+  tabla_ext: "{{kv('GCP_PROJECT_ID')}}.{{kv('GCP_DATASET')}}.clima_ext"
+  tabla_fin: "{{kv('GCP_PROJECT_ID')}}.{{kv('GCP_DATASET')}}.clima"
+
+tasks:
+  - id: extract
+    type: io.kestra.plugin.scripts.python.Script
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+    containerImage: python:3.13-slim
+    dependencies:
+      - requests
+    outputFiles:
+      - "clima.csv"
+    script: |
+      import csv, requests
+      url = (
+          "https://archive-api.open-meteo.com/v1/archive"
+          "?latitude=40.7178&longitude=-74.0431"
+          "&start_date=2026-02-01&end_date=2026-02-28"
+          "&hourly=temperature_2m,precipitation,snowfall"
+          "&timezone=America/New_York"
+      )
+      h = requests.get(url).json()["hourly"]
+      with open("clima.csv", "w", newline="") as f:
+          w = csv.writer(f)
+          w.writerow(["fecha_hora", "temp_c", "lluvia_mm", "nieve_cm"])
+          for t, temp, lluvia, nieve in zip(h["time"], h["temperature_2m"], h["precipitation"], h["snowfall"]):
+              w.writerow([t.replace("T", " ") + ":00", temp, lluvia, nieve])
+
+  - id: upload_to_gcs
+    type: io.kestra.plugin.gcp.gcs.Upload
+    from: "{{ outputs.extract.outputFiles['clima.csv'] }}"
+    to: "{{ render(vars.gcs_uri) }}"
+
+  - id: crear_tabla_final
+    type: io.kestra.plugin.gcp.bigquery.Query
+    sql: |
+      CREATE TABLE IF NOT EXISTS `{{ render(vars.tabla_fin) }}` (
+          fecha_hora DATETIME,
+          temp_c FLOAT64,
+          lluvia_mm FLOAT64,
+          nieve_cm FLOAT64
+      );
+
+  - id: crear_tabla_externa
+    type: io.kestra.plugin.gcp.bigquery.Query
+    sql: |
+      CREATE OR REPLACE EXTERNAL TABLE `{{ render(vars.tabla_ext) }}` (
+          fecha_hora DATETIME,
+          temp_c FLOAT64,
+          lluvia_mm FLOAT64,
+          nieve_cm FLOAT64
+      )
+      OPTIONS (
+          format = 'CSV',
+          uris = ['{{ render(vars.gcs_uri) }}'],
+          skip_leading_rows = 1
+      );
+
+  - id: merge_bigquery
+    type: io.kestra.plugin.gcp.bigquery.Query
+    sql: |
+      MERGE INTO `{{ render(vars.tabla_fin) }}` AS T
+      USING `{{ render(vars.tabla_ext) }}` AS S
+      ON T.fecha_hora = S.fecha_hora
+      WHEN NOT MATCHED THEN
+        INSERT ROW;
+
+  - id: purge_files
+    type: io.kestra.plugin.core.storage.PurgeCurrentExecutionFiles
+
+pluginDefaults:
+  - type: io.kestra.plugin.gcp
+    values:
+      serviceAccount: "{{ kv('GCP_CREDS') }}"
+      projectId: "{{ kv('GCP_PROJECT_ID') }}"
+      location: "{{ kv('GCP_LOCATION') }}"
+      bucket: "{{ kv('GCP_BUCKET_NAME') }}"
