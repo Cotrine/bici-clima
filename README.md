@@ -44,6 +44,7 @@ flowchart LR
 | Orquestación | Kestra 1.1 |
 | Nube | GCP: Cloud Storage, BigQuery |
 | Infraestructura como código | Terraform |
+| Machine Learning | BigQuery ML (regresión lineal), TensorFlow Serving |
 
 ## Qué hace cada parte
 
@@ -66,8 +67,14 @@ flowchart LR
 **4. Infraestructura (`terraform/`)**
 - Bucket de Cloud Storage (Data Lake) y dataset de BigQuery (Data Warehouse), creados con una cuenta de servicio de permisos mínimos.
 
-**5. Optimización en BigQuery**
-Gracias a la partición por día, una consulta filtrada por fecha lee **17 KB en vez de 403 KB (~96% menos datos procesados)**. En BigQuery, menos datos leídos significa menor costo.
+**5. Optimización en BigQuery** ([`sql/bigquery_particion_clustering.sql`](sql/bigquery_particion_clustering.sql))
+- **Partición por día:** una consulta filtrada por fecha lee **17 KB en vez de 403 KB (~96% menos datos procesados)**. En BigQuery, menos datos leídos significa menor costo.
+- **Clustering** por `member_casual`: los bytes reales bajan aunque el estimado no lo muestre (201.6 → 192.8 KB). Con tablas de menos de 1 GB el efecto es pequeño.
+
+**6. Machine Learning en BigQuery y despliegue** ([`ml/`](ml/))
+- Regresión lineal múltiple con **BigQuery ML**, solo en SQL, para predecir la duración de un viaje. Features: tipo de bici, tipo de usuario, estación, hora y día (como categorías, con one-hot automático) y distancia geográfica (`ST_DISTANCE`).
+- Evaluación: **MAE 3.35 min**, R² 0.19. La correlación distancia–duración es solo 0.33, porque muchos viajes son paseos.
+- El modelo se exportó a Cloud Storage (`EXPORT MODEL`) y se sirvió como **API REST con TensorFlow Serving en Docker** ([`ml/servir_modelo.sh`](ml/servir_modelo.sh)). Ejemplo: para un viaje de 2 km a las 8 a.m. predice **21.5 min** para un miembro y **23.9 min** para un usuario casual.
 
 ## Cómo ejecutarlo
 
@@ -104,13 +111,17 @@ bici-clima/
 │   └── pyproject.toml / uv.lock
 ├── flows/                    # flujos de Kestra (YAML)
 ├── sql/
-│   └── cruce_clima_viajes.sql  # el análisis que responde la pregunta
+│   ├── cruce_clima_viajes.sql             # el análisis que responde la pregunta
+│   └── bigquery_particion_clustering.sql  # partición, clustering y costos
+├── ml/
+│   ├── duracion_model.sql    # BigQuery ML: features, entrenamiento, evaluación, export
+│   └── servir_modelo.sh      # TensorFlow Serving en Docker + ejemplo con curl
 └── terraform/                # GCS + BigQuery
 ```
 
 ## Próximos pasos
 - Subir el clima a BigQuery y hacer el cruce completo en el warehouse.
-- Clustering y comparación de costos en BigQuery.
+- Agregar el clima como feature del modelo de duración.
 - Transformaciones con dbt y un dashboard.
 
 ## Datos
