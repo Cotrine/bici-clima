@@ -1,0 +1,3 @@
+# Guardar siempre con saltos de línea de Linux (LF), se edite desde Windows o WSL
+* text=auto eol=lf
+*.ipynb text eol=lf
