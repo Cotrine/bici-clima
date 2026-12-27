@@ -1,0 +1,10 @@
+sources:
+  - name: crudo
+    description: Tablas crudas que cargan los flujos de Kestra en BigQuery.
+    database: dtc-de-course-516818
+    schema: bici_clima_dw
+    tables:
+      - name: viajes_jc
+        description: Viajes de Citi Bike en Jersey City (flujo 06_jc_gcp), particionada por día.
+      - name: clima
+        description: Clima por hora de Open-Meteo en Jersey City (flujo 09_clima_gcp), en hora local de NY.

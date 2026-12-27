@@ -23,3 +23,6 @@ __pycache__/
 
 # Pruebas de las primeras lecciones
 test/
+
+# dbt: carpetas generadas
+logs/

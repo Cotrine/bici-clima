@@ -1,6 +1,6 @@
-# 🚲 Bici-Clima: ¿El clima cambia cómo se usan las bicis en Nueva York?
+# Bici-Clima: ¿El clima cambia cómo se usan las bicis en Nueva York?
 
-Pipeline de datos **end-to-end** que cruza los viajes de **Citi Bike** (el sistema de bicicletas públicas de NYC) con el **clima por hora** de Open-Meteo. Cubre la ingesta local en Docker, la orquestación con Kestra y el Data Lake / Data Warehouse en Google Cloud, con la infraestructura definida en Terraform.
+Pipeline de datos **end-to-end** que cruza los viajes de **Citi Bike** (el sistema de bicicletas públicas de NYC) con el **clima por hora** de Open-Meteo. Cubre la ingesta local en Docker, la orquestación con Kestra, el Data Lake / Data Warehouse en Google Cloud con la infraestructura definida en Terraform, y las transformaciones con dbt.
 
 Proyecto propio construido mientras seguía el [Data Engineering Zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) de DataTalksClub, con datos distintos a los del curso.
 
@@ -21,7 +21,7 @@ Febrero 2026, **1,219,444 viajes** cruzados con **672 horas** de clima:
 | Caída de viajes por hora vs seco | NYC (PostgreSQL) | Jersey City (BigQuery) |
 |---|---:|---:|
 | Seco bajo cero | −49% | −47% |
-| Lluvia o nieve | −62% | −56% |
+| Lluvia o nieve | −62% | −56% (−67% contando las horas sin viajes, ver sección 7) |
 | % casual: seco → lluvia o nieve | 10.5% → 7.7% | 15.1% → 12.1% |
 
 Consultas: [`sql/cruce_clima_viajes.sql`](sql/cruce_clima_viajes.sql) (Postgres) · [`sql/cruce_clima_viajes_bigquery.sql`](sql/cruce_clima_viajes_bigquery.sql) (BigQuery).
@@ -54,6 +54,7 @@ flowchart LR
 | Orquestación | Kestra 1.1 |
 | Nube | GCP: Cloud Storage, BigQuery |
 | Infraestructura como código | Terraform |
+| Transformación | dbt Core (adaptador BigQuery) |
 | Machine Learning | BigQuery ML (regresión lineal), TensorFlow Serving |
 
 ## Qué hace cada parte
@@ -87,6 +88,11 @@ flowchart LR
 - Evaluación: **MAE 3.35 min**, R² 0.19. La correlación distancia–duración es solo 0.33, porque muchos viajes son paseos.
 - El modelo se exportó a Cloud Storage (`EXPORT MODEL`) y se sirvió como **API REST con TensorFlow Serving en Docker** ([`ml/servir_modelo.sh`](ml/servir_modelo.sh)). Ejemplo: para un viaje de 2 km a las 8 a.m. predice **21.5 min** para un miembro y **23.9 min** para un usuario casual.
 
+**7. Transformaciones con dbt** ([`bici_dbt/`](bici_dbt/))
+- Las tablas crudas de BigQuery se declaran como *sources*, y cada transformación es un archivo `.sql` con un `SELECT`. `dbt run` crea todo en BigQuery en el orden correcto.
+- Capas: `stg_viajes` y `stg_clima` (vistas, limpieza y nombres claros) → `fct_viajes_por_hora` (tabla, una fila por hora con su clima y sus viajes).
+- La tabla final parte del clima con un `LEFT JOIN`, así que las horas sin viajes cuentan como 0. Con eso, la caída por lluvia o nieve en Jersey City pasa de −56% a **−67%**: 22 de las 51 horas sin viajes eran horas con precipitación, y el `JOIN` simple las dejaba fuera.
+
 ## Cómo ejecutarlo
 
 Requisitos: Docker, [uv](https://docs.astral.sh/uv/) y, para la parte de nube, una cuenta de GCP con Terraform.
@@ -108,7 +114,7 @@ cd ../terraform
 terraform init && terraform plan && terraform apply
 ```
 
-> ⚠️ Las contraseñas de `docker-compose.yaml` (`root`, etc.) son **solo para desarrollo local**. La llave de servicio de GCP se guarda fuera del repositorio, y `GEMINI_API_KEY` se lee de una variable de entorno.
+> Nota: las contraseñas de `docker-compose.yaml` (`root`, etc.) son **solo para desarrollo local**. La llave de servicio de GCP se guarda fuera del repositorio, y `GEMINI_API_KEY` se lee de una variable de entorno.
 
 ## Estructura
 
@@ -122,8 +128,10 @@ bici-clima/
 │   └── pyproject.toml / uv.lock
 ├── flows/                    # flujos de Kestra (YAML)
 ├── sql/
-│   ├── cruce_clima_viajes.sql             # el análisis que responde la pregunta
+│   ├── cruce_clima_viajes.sql             # el análisis que responde la pregunta (Postgres)
+│   ├── cruce_clima_viajes_bigquery.sql    # el mismo análisis en BigQuery (Jersey City)
 │   └── bigquery_particion_clustering.sql  # partición, clustering y costos
+├── bici_dbt/                 # proyecto dbt: sources, staging y marts
 ├── ml/
 │   ├── duracion_model.sql    # BigQuery ML: features, entrenamiento, evaluación, export
 │   └── servir_modelo.sh      # TensorFlow Serving en Docker + ejemplo con curl
@@ -132,7 +140,7 @@ bici-clima/
 
 ## Próximos pasos
 - Agregar el clima como feature del modelo de duración.
-- Transformaciones con dbt y un dashboard.
+- Tests de calidad de datos con dbt y un dashboard sobre `fct_viajes_por_hora`.
 
 ## Datos
 - Viajes: [Citi Bike System Data](https://citibikenyc.com/system-data)
