@@ -10,6 +10,10 @@ Proyecto propio construido mientras seguía el [Data Engineering Zoomcamp](https
 
 **[Ver el dashboard interactivo en Looker Studio](https://datastudio.google.com/reporting/7c4d1a8d-bd62-4a92-bdeb-e491ce67a265)**: KPIs, viajes por día junto a la lluvia y nieve, el patrón por hora del día y el efecto en usuarios casuales (Jersey City, febrero 2026). Se puede filtrar por fecha y por clima.
 
+También lo hice en **Power BI**, con medidas DAX (`CALCULATE`, `DIVIDE`). Ahí apareció un hallazgo nuevo: la lluvia frena más el uso en fin de semana (−76%) que en días laborables (−62%), aunque hubo pocas horas de lluvia en fin de semana.
+
+![Dashboard de Power BI: viajes por hora según el clima, viajes y lluvia por día, patrón por hora del día y efecto en usuarios casuales](docs/img/dashboard_powerbi.png)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/resultado_clima_dark.svg">
   <img alt="Viajes por hora según el clima, con el clima seco como 100. Nueva York: bajo cero 51, lluvia o nieve 38. Jersey City: bajo cero 52, lluvia o nieve 33." src="docs/img/resultado_clima_light.svg">
@@ -65,7 +69,7 @@ flowchart LR
 | Infraestructura como código | Terraform |
 | Transformación | dbt Core (adaptador BigQuery) |
 | Machine Learning | BigQuery ML (regresión lineal), TensorFlow Serving |
-| Visualización | Looker Studio (dashboard conectado a BigQuery) |
+| Visualización | Looker Studio y Power BI (DAX), conectados a BigQuery |
 
 ## Qué hace cada parte
 
